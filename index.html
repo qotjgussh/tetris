@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>서현의 테트리스</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --parallax-x: 0px;
+            --parallax-y: 0px;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        /* 입체적인 패럴랙스 배경 레이어 */
+        .parallax-bg {
+            position: fixed;
+            top: -10%;
+            left: -10%;
+            width: 120%;
+            height: 120%;
+            background-image: url('https://files.oaiusercontent.com/file-4d9c60b7-0dc5-41a8-bbe2-4ae10751c68c?se=2024-10-24T12%3A05%3A36Z&sp=r&sv=2024-08-04&sr=b&rscc=max-age%3D604800%2C%20immutable%2C%20private&rscd=attachment%3B%20filename%3Dimage_e613dc.jpg&sig=Tia3qYV6V3fH9X5uV6T/I7O3m6N7n6R8L5u/v8p/jR8%3D');
+            background-size: cover;
+            background-position: center;
+            transform: translate(calc(var(--parallax-x) * -1), calc(var(--parallax-y) * -1));
+            transition: transform 0.2s ease-out;
+            z-index: -1;
+        }
+        /* 별자리 레이어 */
+        .stars-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, transparent 0%, rgba(0,0,0,0.4) 100%);
+            z-index: -1;
+        }
+        .game-wrapper {
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(12px);
+            border-radius: 20px;
+            padding: 12px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 
+                        0 0 20px rgba(51, 153, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transform: perspective(1000px) rotateX(2deg);
+        }
+        .game-board-container {
+            border: 3px solid rgba(51, 153, 255, 0.5);
+            background-color: rgba(0, 5, 20, 0.9);
+            border-radius: 10px;
+            box-shadow: inset 0 0 30px rgba(0, 0, 0, 1);
+        }
+        .sidebar-container {
+            border-left: 1px solid rgba(255, 255, 255, 0.1);
+            background: linear-gradient(180deg, rgba(0, 20, 40, 0.7) 0%, rgba(0, 5, 10, 0.8) 100%);
+        }
+        .next-box {
+            border: 1px solid rgba(51, 153, 255, 0.3);
+            background-color: rgba(0, 0, 0, 0.6);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 60px;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .btn-active:active {
+            transform: scale(0.92);
+            filter: brightness(1.4);
+        }
+        .arcade-text {
+            text-shadow: 0 0 15px rgba(51, 153, 255, 0.8), 2px 2px 4px #000;
+        }
+        @keyframes levelUp {
+            0% { transform: scale(0.3); opacity: 0; filter: blur(10px); }
+            50% { transform: scale(1.4); opacity: 1; filter: blur(0px); text-shadow: 0 0 30px #fff; }
+            100% { transform: scale(1); opacity: 0; }
+        }
+        .round-notif {
+            animation: levelUp 1.8s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center h-screen">
+    <div class="parallax-bg" id="bgLayer"></div>
+    <div class="stars-overlay"></div>
+
+    <!-- Header Section -->
+    <div class="w-full p-4 flex justify-between items-center bg-black/60 backdrop-blur-xl border-b border-white/10 z-10">
+        <h1 class="text-xl font-black arcade-text italic tracking-tighter uppercase">Space Tetris</h1>
+        <div class="bg-black/80 px-5 py-1.5 rounded-full border border-blue-500/30 text-yellow-400 font-mono text-xl shadow-inner">
+            <span id="timer">00:00</span>
+        </div>
+    </div>
+
+    <!-- Main Game Area -->
+    <div class="game-wrapper mt-8 z-10">
+        <div class="flex flex-row game-board-container overflow-hidden relative">
+            <!-- Round Up Notification -->
+            <div id="roundNotif" class="hidden absolute inset-0 flex items-center justify-center z-20 pointer-events-none">
+                <span class="text-4xl font-black text-yellow-300 arcade-text">LEVEL UP</span>
+            </div>
+
+            <!-- Main Canvas -->
+            <canvas id="tetris" width="200" height="400" class="bg-transparent"></canvas>
+            
+            <!-- Sidebar -->
+            <div class="sidebar-container w-32 flex flex-col p-4">
+                <div class="text-[10px] font-black mb-3 text-blue-400 uppercase tracking-widest text-center opacity-70">Next Ship</div>
+                <div id="nextQueue">
+                    <div class="next-box"><canvas class="next-canvas" width="40" height="40"></canvas></div>
+                    <div class="next-box"><canvas class="next-canvas" width="40" height="40"></canvas></div>
+                </div>
+                
+                <div class="mt-auto space-y-6">
+                    <div class="text-center">
+                        <div class="text-[9px] text-blue-300 font-bold uppercase opacity-60">Level</div>
+                        <div id="round" class="text-2xl font-mono text-cyan-400 italic font-black">1</div>
+                    </div>
+                    <div class="text-center">
+                        <div class="text-[9px] text-blue-300 font-bold uppercase opacity-60">Score</div>
+                        <div id="score" class="text-xl font-mono text-white font-bold">0</div>
+                    </div>
+                    <div class="text-center">
+                        <div class="text-[9px] text-blue-300 font-bold uppercase opacity-60">Lines</div>
+                        <div id="lines" class="text-md font-mono text-gray-400">0 / 2</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over -->
+    <div id="gameOver" class="hidden absolute inset-0 bg-black/95 z-50 flex flex-col items-center justify-center">
+        <div class="text-center space-y-2 mb-10">
+            <h2 class="text-6xl font-black text-white arcade-text">CRASHED</h2>
+            <p class="text-blue-400 uppercase tracking-widest text-sm">Space Mission Ended</p>
+        </div>
+        <button onclick="location.reload()" class="bg-white text-black px-16 py-4 rounded-full text-xl font-black shadow-2xl hover:bg-blue-400 hover:text-white transition-all btn-active">REBOOT</button>
+    </div>
+
+    <!-- Controls -->
+    <div class="mt-auto w-full max-sm:px-4 max-w-sm p-6 grid grid-cols-3 gap-4 pb-16 z-10">
+        <button id="leftBtn" class="bg-white/10 backdrop-blur-md h-16 rounded-2xl border border-white/20 flex items-center justify-center btn-active">
+            <svg width="32" height="32" fill="white" viewBox="0 0 256 256"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"></path></svg>
+        </button>
+        <div class="flex flex-col gap-3">
+            <button id="rotateBtn" class="bg-blue-500/40 backdrop-blur-md h-16 rounded-2xl border border-blue-400/50 flex items-center justify-center btn-active">
+                <svg width="32" height="32" fill="white" viewBox="0 0 256 256"><path d="M224,128a96,96,0,0,1-94.58,96H128a95.14,95.14,0,0,1-50.11-14.15l-33.1,33.1a8,8,0,0,1-13.66-5.66V160a8,8,0,0,1,8-8H117.3a8,8,0,0,1,5.66,13.66l-31.57,31.57A79.52,79.52,0,0,0,128,208h1.42A80,80,0,1,0,48,128a8,8,0,0,1-16,0,96,96,0,1,1,192,0Z"></path></svg>
+            </button>
+            <button id="downBtn" class="bg-white/10 backdrop-blur-md h-16 rounded-2xl border border-white/20 flex items-center justify-center btn-active">
+                <svg width="32" height="32" fill="white" viewBox="0 0 256 256"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80a8,8,0,0,1,11.32-11.32L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"></path></svg>
+            </button>
+        </div>
+        <button id="rightBtn" class="bg-white/10 backdrop-blur-md h-16 rounded-2xl border border-white/20 flex items-center justify-center btn-active">
+            <svg width="32" height="32" fill="white" viewBox="0 0 256 256"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg>
+        </button>
+    </div>
+
+    <script>
+        // 패럴랙스 효과 컨트롤
+        document.addEventListener('mousemove', (e) => {
+            const x = (e.clientX / window.innerWidth - 0.5) * 20;
+            const y = (e.clientY / window.innerHeight - 0.5) * 20;
+            document.documentElement.style.setProperty('--parallax-x', `${x}px`);
+            document.documentElement.style.setProperty('--parallax-y', `${y}px`);
+        });
+
+        const canvas = document.getElementById('tetris');
+        const context = canvas.getContext('2d');
+        const nextCanvases = document.querySelectorAll('.next-canvas');
+        const scoreElement = document.getElementById('score');
+        const roundElement = document.getElementById('round');
+        const linesElement = document.getElementById('lines');
+        const timerElement = document.getElementById('timer');
+        const gameOverUI = document.getElementById('gameOver');
+        const roundNotif = document.getElementById('roundNotif');
+
+        const ROWS = 20;
+        const COLS = 10;
+        const BLOCK_SIZE = 20;
+        context.scale(BLOCK_SIZE, BLOCK_SIZE);
+
+        /**
+         * [수정] 블록 생성 시 하얀색/검정색 번갈아 적용하기 위해 type 대신 지정된 색상값을 사용하도록 로직 변경
+         * type은 모양만 결정하고, 실제 색상 번호는 playerReset 시점에 할당합니다.
+         */
+        function createPiece(type, colorOverride = null) {
+            let matrix;
+            if (type === 'I') matrix = [[0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0]];
+            else if (type === 'L') matrix = [[0, 1, 0], [0, 1, 0], [0, 1, 1]];
+            else if (type === 'J') matrix = [[0, 1, 0], [0, 1, 0], [1, 1, 0]];
+            else if (type === 'O') matrix = [[1, 1], [1, 1]];
+            else if (type === 'Z') matrix = [[1, 1, 0], [0, 1, 1], [0, 0, 0]];
+            else if (type === 'S') matrix = [[0, 1, 1], [1, 1, 0], [0, 0, 0]];
+            else if (type === 'T') matrix = [[0, 1, 0], [1, 1, 1], [0, 0, 0]];
+
+            // 1로 채워진 행렬을 colorOverride 값으로 변경
+            if (colorOverride !== null) {
+                matrix = matrix.map(row => row.map(v => v === 1 ? colorOverride : 0));
+            }
+            return matrix;
+        }
+
+        const colors = [
+            null,
+            '#ffffff', // 1: 하얀색 (White)
+            '#1a1a1a', // 2: 검정색 (Blackish)
+        ];
+
+        function drawBlock(ctx, x, y, colorIndex, size = 1) {
+            const color = colors[colorIndex];
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, size, size);
+            
+            // 입체감 표현
+            if (colorIndex === 2) { // 검정 계열
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+                ctx.lineWidth = 0.05;
+                ctx.strokeRect(x, y, size, size);
+            } else { // 하얀 계열
+                ctx.strokeStyle = 'rgba(0, 0, 0, 0.1)';
+                ctx.lineWidth = 0.05;
+                ctx.strokeRect(x, y, size, size);
+            }
+        }
+
+        function drawMatrix(matrix, offset, ctx = context) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        drawBlock(ctx, x + offset.x, y + offset.y, value);
+                    }
+                });
+            });
+        }
+
+        function draw() {
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            
+            context.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+            context.lineWidth = 0.02;
+            for(let i=0; i<=COLS; i++) {
+                context.beginPath(); context.moveTo(i, 0); context.lineTo(i, ROWS); context.stroke();
+            }
+            for(let i=0; i<=ROWS; i++) {
+                context.beginPath(); context.moveTo(0, i); context.lineTo(COLS, i); context.stroke();
+            }
+            
+            drawMatrix(arena, {x: 0, y: 0});
+            drawMatrix(player.matrix, player.pos);
+            drawNextQueue();
+        }
+
+        function drawNextQueue() {
+            nextCanvases.forEach((canvas, index) => {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                const nextData = player.next[index];
+                if (nextData) {
+                    ctx.save();
+                    ctx.scale(10, 10);
+                    const pieceMatrix = createPiece(nextData.type, nextData.color);
+                    const offX = (4 - pieceMatrix[0].length) / 2;
+                    const offY = (4 - pieceMatrix.length) / 2;
+                    drawMatrix(pieceMatrix, {x: offX, y: offY}, ctx);
+                    ctx.restore();
+                }
+            });
+        }
+
+        function createMatrix(w, h) {
+            const matrix = [];
+            while (h--) matrix.push(new Array(w).fill(0));
+            return matrix;
+        }
+
+        function merge(arena, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) arena[y + player.pos.y][x + player.pos.x] = value;
+                });
+            });
+        }
+
+        function collide(arena, player) {
+            const [m, o] = [player.matrix, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) return true;
+                }
+            }
+            return false;
+        }
+
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) {
+                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+                }
+            }
+            if (dir > 0) matrix.forEach(row => row.reverse());
+            else matrix.reverse();
+        }
+
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(arena, player)) {
+                player.pos.y--;
+                merge(arena, player);
+                playerReset();
+                arenaSweep();
+                updateScore();
+            }
+            dropCounter = 0;
+        }
+
+        function playerMove(dir) {
+            player.pos.x += dir;
+            if (collide(arena, player)) player.pos.x -= dir;
+        }
+
+        function playerRotate(dir) {
+            const pos = player.pos.x;
+            let offset = 1;
+            rotate(player.matrix, dir);
+            while (collide(arena, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) {
+                    rotate(player.matrix, -dir);
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        /**
+         * [수정] playerReset 시점에 색상을 결정하여 번갈아 나오게 함
+         */
+        function playerReset() {
+            const pieces = 'TJLOSZI';
+            
+            // 큐가 비어있으면 초기화
+            if (player.next.length === 0) {
+                for(let i=0; i<5; i++) {
+                    player.next.push({
+                        type: pieces[Math.random() * pieces.length | 0],
+                        color: player.colorFlip ? 1 : 2
+                    });
+                    player.colorFlip = !player.colorFlip;
+                }
+            }
+            
+            const nextItem = player.next.shift();
+            
+            // 새로운 아이템 큐에 추가 (색상 번갈아 가며)
+            player.next.push({
+                type: pieces[Math.random() * pieces.length | 0],
+                color: player.colorFlip ? 1 : 2
+            });
+            player.colorFlip = !player.colorFlip;
+
+            player.matrix = createPiece(nextItem.type, nextItem.color);
+            player.pos.y = 0;
+            player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+            
+            if (collide(arena, player)) {
+                gameOverUI.classList.remove('hidden');
+                cancelAnimationFrame(gameId);
+            }
+        }
+
+        function arenaSweep() {
+            let rowCount = 0;
+            outer: for (let y = arena.length - 1; y > 0; --y) {
+                for (let x = 0; x < arena[y].length; ++x) {
+                    if (arena[y][x] === 0) continue outer;
+                }
+                const row = arena.splice(y, 1)[0].fill(0);
+                arena.unshift(row);
+                ++y;
+                rowCount++;
+            }
+
+            if (rowCount > 0) {
+                player.score += (rowCount * 10) * player.round;
+                player.linesCleared += rowCount;
+                
+                if (player.linesCleared >= 2) {
+                    player.round++;
+                    player.linesCleared -= 2;
+                    showRoundUpEffect();
+                    dropInterval = Math.max(100, 800 * Math.pow(0.9, player.round - 1));
+                }
+            }
+        }
+
+        function showRoundUpEffect() {
+            roundNotif.classList.remove('hidden');
+            roundNotif.classList.add('round-notif');
+            setTimeout(() => {
+                roundNotif.classList.add('hidden');
+                roundNotif.classList.remove('round-notif');
+            }, 1800);
+        }
+
+        function updateScore() {
+            scoreElement.innerText = player.score;
+            roundElement.innerText = player.round;
+            linesElement.innerText = `${player.linesCleared} / 2`;
+        }
+
+        let startTime = Date.now();
+        function updateTimer() {
+            const now = Date.now();
+            const diff = Math.floor((now - startTime) / 1000);
+            const m = Math.floor(diff / 60).toString().padStart(2, '0');
+            const s = (diff % 60).toString().padStart(2, '0');
+            timerElement.innerText = `${m}:${s}`;
+        }
+
+        const arena = createMatrix(COLS, ROWS);
+        const player = {
+            pos: {x: 0, y: 0},
+            matrix: null,
+            next: [],
+            score: 0,
+            round: 1,
+            linesCleared: 0,
+            colorFlip: true, // [추가] 색상 반전을 위한 상태 변수
+        };
+
+        const bind = (id, fn) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); fn(); }, {passive: false});
+            el.addEventListener('click', fn);
+        }
+        bind('leftBtn', () => playerMove(-1));
+        bind('rightBtn', () => playerMove(1));
+        bind('downBtn', () => playerDrop());
+        bind('rotateBtn', () => playerRotate(1));
+
+        document.addEventListener('keydown', e => {
+            if (e.code === 'ArrowLeft') playerMove(-1);
+            if (e.code === 'ArrowRight') playerMove(1);
+            if (e.code === 'ArrowDown') playerDrop();
+            if (e.code === 'ArrowUp') playerRotate(1);
+        });
+
+        let dropCounter = 0;
+        let dropInterval = 800;
+        let lastTime = 0;
+        let gameId;
+
+        function update(time = 0) {
+            const deltaTime = time - lastTime;
+            lastTime = time;
+            dropCounter += deltaTime;
+            if (dropCounter > dropInterval) playerDrop();
+            updateTimer();
+            draw();
+            gameId = requestAnimationFrame(update);
+        }
+
+        playerReset();
+        updateScore();
+        update();
+    </script>
+</body>
+</html>
